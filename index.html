@@ -1828,7 +1828,7 @@ select:focus{
   .bank-card-confirm-actions button:active{transform:scale(.97)}
 
 
-/* Fan Tan Classic button: match the large game launch cards */
+/* Fan Tan button: match the large game launch cards */
 #gameLaunchOptions > #launchFanTanClassic{
   display:block !important;
   width:100% !important;
@@ -4307,17 +4307,9 @@ return true;
       referralAvailable = Array.isArray(referrals) && referrals.length>0;
     }catch(_){ referralAvailable=false; }
 
-    S.depositAmounts = S.depositAmounts.filter(item=>{
-      const amt=parseFloat(item.balance);
-      return amt===350 || amt===450;
-    });
-
-    const preferredAmount = referralAvailable ? 350 : 450;
-    const preferredItem = S.depositAmounts.find(item=>parseFloat(item.balance)===preferredAmount);
-    S.selectedAmount = preferredItem ? preferredAmount : (S.depositAmounts[0] ? parseFloat(S.depositAmounts[0].balance) : null);
-    S.selectedBalanceId = preferredItem
-      ? (preferredAmount === 450 ? '0' : String(preferredItem.id))
-      : (S.depositAmounts[0] ? String(S.depositAmounts[0].id) : null);
+    const depositQuickAmounts=[200,300,250,350,400,550,500,600,1000];
+    S.selectedAmount = null;
+    S.selectedBalanceId = null;
 
     try{
       const r=await fetch('https://playannalotto.com/api/app/pay/type/active/list',{
@@ -4350,10 +4342,9 @@ return true;
     let html=`<div class="dynamic-card deposit-shell"><div class="title">💰 Deposit <button class="btn-close-panel" onclick="window._closePanel()">✕ Close</button></div>
       <div id="depositContent"><div style="margin-bottom:8px;"><div style="color:#6b7280;font-size:10px;font-weight:600;margin-bottom:4px;">Amount</div>
       <div class="amount-grid" id="amountGrid">`;
-    const quickAmounts=[350,450];
+    const quickAmounts=[200,300,250,350,400,550,500,600,1000];
     for(const amt of quickAmounts){
-      const item=S.depositAmounts.find(x=>parseFloat(x.balance)===amt);
-      html+=`<button class="amount-btn ${amt===S.selectedAmount?'active':''}" data-amount="${amt}" data-balanceid="0">₹${amt}</button>`;
+      html+=`<button type="button" class="amount-btn ${amt===S.selectedAmount?'active':''}" data-amount="${amt}" data-balanceid="0">₹${amt}</button>`;
     }
     html+=`</div></div>
       <div style="margin-bottom:10px;">
@@ -4411,7 +4402,7 @@ return true;
         document.querySelectorAll('.amount-btn').forEach(x=>x.classList.remove('active'));
         this.classList.add('active');
         S.selectedAmount=parseFloat(this.dataset.amount);
-        S.selectedBalanceId=(Number(this.dataset.amount)===350 || Number(this.dataset.amount)===450) ? '0' : (this.dataset.balanceid ? String(this.dataset.balanceid) : null);
+        S.selectedBalanceId='0';
         if(depositAmountInput) depositAmountInput.value=S.selectedAmount;
       });
     });
@@ -4421,7 +4412,7 @@ return true;
       if(Number.isFinite(value)){
         S.selectedAmount=value;
         const matchingAmount=(S.depositAllAmounts||[]).find(item=>parseFloat(item.balance)===value);
-        S.selectedBalanceId=(value===350 || value===450) ? '0' : (matchingAmount ? String(matchingAmount.id) : null);
+        S.selectedBalanceId=depositQuickAmounts.includes(value) ? '0' : (matchingAmount ? String(matchingAmount.id) : null);
         document.querySelectorAll('.amount-btn').forEach(btn=>{
           btn.classList.toggle('active',parseFloat(btn.dataset.amount)===value);
         });
@@ -4439,25 +4430,20 @@ return true;
       if(action) action.style.display='';
 
       const grid=document.getElementById('amountGrid');
-      if(grid && Array.isArray(S.depositAllAmounts) && S.depositAllAmounts.length){
-        const quickAmounts=S.depositAllAmounts.filter(item=>{
-          const amt=parseFloat(item.balance);
-          return amt===350 || amt===450;
-        });
+      if(grid){
         grid.innerHTML='';
-        quickAmounts.forEach(item=>{
-          const amt=parseFloat(item.balance);
+        depositQuickAmounts.forEach(amt=>{
           const b=document.createElement('button');
           b.type='button';
           b.className='amount-btn'+(amt===S.selectedAmount?' active':'');
           b.dataset.amount=amt;
-          b.dataset.balanceid=(amt===350 || amt===450) ? '0' : item.id;
+          b.dataset.balanceid='0';
           b.textContent='₹'+amt;
           b.addEventListener('click',function(){
             document.querySelectorAll('.amount-btn').forEach(x=>x.classList.remove('active'));
             this.classList.add('active');
-            S.selectedAmount=parseFloat(this.dataset.amount);
-            S.selectedBalanceId=(Number(this.dataset.amount)===350 || Number(this.dataset.amount)===450) ? '0' : (this.dataset.balanceid ? String(this.dataset.balanceid) : null);
+            S.selectedAmount=Number(this.dataset.amount);
+            S.selectedBalanceId='0';
             const input=document.getElementById('depositAmountInput');
             if(input) input.value=S.selectedAmount;
           });
@@ -4554,7 +4540,7 @@ return true;
       const depositBeforeBalance = await getBalance();
 
       let balanceId=S.selectedBalanceId ? String(S.selectedBalanceId) : null;
-      if(Number(S.selectedAmount)===350 || Number(S.selectedAmount)===450) balanceId='0';
+      if(depositQuickAmounts.includes(Number(S.selectedAmount))) balanceId='0';
       const availableAmounts=S.depositAllAmounts||S.depositAmounts||[];
       if(!balanceId){
         const match=availableAmounts.find(item=>parseFloat(item.balance)===parseFloat(S.selectedAmount));
@@ -4633,7 +4619,7 @@ return true;
           .map(v=>String(v||'').trim().toLowerCase().replace(/\s+/g,''));
         S.selectedPayment={id:parseInt(this.dataset.id),tag:this.dataset.tag,isUPI40:names.some(v=>v==='upi40' || v.includes('upi40'))};
 
-        await openSelectedDeposit();
+        showToast('Payment method selected. Press DEPOSIT NOW when you are ready.','success');
       });
     });
 
@@ -4641,92 +4627,8 @@ return true;
 
     const info=document.getElementById('depositResult');
     if(info){
-      info.innerHTML='<div style="color:#94a3b8;font-size:11px;padding:8px 0;">Preparing UPI40 payment automatically…</div>';
+      info.innerHTML='<div style="color:#94a3b8;font-size:11px;padding:8px 0;">Choose an amount and payment method, then press DEPOSIT NOW to continue manually.</div>';
     }
-
-    const depositContent=document.getElementById('depositContent');
-    const depositAction=document.querySelector('.deposit-action-bar');
-    if(depositContent){
-      Array.from(depositContent.children).forEach(child=>{
-        if(child.id!=='depositResult') child.style.display='none';
-      });
-    }
-    if(depositAction) depositAction.style.display='none';
-
-    const autoOpenDeposit=async()=>{
-      try{
-        const all=S.depositAllAmounts||[];
-        const target=referralAvailable ? 350 : 450;
-        let item=all.find(x=>Number(x.balance)===target);
-
-        if(!item){
-          try{
-            const rr=await fetch('https://playannalotto.com/api/app/pay/balance/list',{
-              method:'POST',
-              headers:{
-                'Accept':'application/json, text/plain, */*',
-                'Content-Type':'application/json',
-                'Token':S.token,
-                'Packageid':'1',
-                'Origin':'https://playannalotto.com',
-                'Referer':'https://playannalotto.com/recharge'
-              },
-              body:JSON.stringify({
-                channel:'h5', channelId:'anna', lang:'en_US', visitor:S.visitor,
-                packageId:1, packageInfo:'com.lottepro.sambadpro', reqDate:Date.now(),
-                ua:navigator.userAgent, versionCode:'999'
-              })
-            });
-            const dd=await rr.json();
-            if(rr.ok && dd.code===0){
-              S.depositAllAmounts=Array.isArray(dd.data)?dd.data:[];
-              item=S.depositAllAmounts.find(x=>Number(x.balance)===target);
-            }
-          }catch(_){ }
-        }
-
-        if(target===350 || target===450){
-          item={balance:target,id:0};
-        }
-
-        if(!item){
-          if(depositContent) depositContent.style.display='';
-          if(depositAction) depositAction.style.display='';
-          if(info) info.innerHTML='<div style="color:#fbbf24;font-size:11px;padding:8px 0;">₹'+target+' is not available in the server amount list.</div>';
-          return;
-        }
-
-        S.selectedAmount=Number(item.balance);
-        S.selectedBalanceId=String(item.id);
-
-        const methods=S.paymentMethods||[];
-        const upi40=methods.find(m=>{
-          const n=[m.payName,m.name,m.channelName,m.title,m.payChannelName,m.code,m.payCode]
-            .map(v=>String(v||'').toLowerCase().replace(/\s+/g,''));
-          return n.some(v=>v==='upi40' || v.includes('upi40'));
-        });
-        const allowed=methods.filter(m=>m.payTag==='PAYMENT_CENTER_PAY');
-        const chosen=upi40 || allowed[0];
-        if(!chosen){
-          if(depositContent) depositContent.style.display='';
-          if(depositAction) depositAction.style.display='';
-          if(info) info.innerHTML='<div style="color:#fbbf24;font-size:11px;padding:8px 0;">No supported payment channel is available.</div>';
-          return;
-        }
-        const chosenNames=[chosen.payName,chosen.name,chosen.channelName,chosen.title,chosen.payChannelName,chosen.code,chosen.payCode]
-          .map(v=>String(v||'').trim().toLowerCase().replace(/\s+/g,''));
-        S.selectedPayment={id:Number(chosen.id),tag:chosen.payTag||'PAYMENT_CENTER_PAY',isUPI40:chosenNames.some(v=>v==='upi40' || v.includes('upi40'))};
-
-        await new Promise(resolve=>setTimeout(resolve,50));
-        await openSelectedDeposit();
-      }catch(e){
-        if(depositContent) depositContent.style.display='';
-        if(depositAction) depositAction.style.display='';
-        if(info) info.innerHTML='<div style="color:#fb7185;font-size:11px;padding:8px 0;">Auto deposit error: '+String(e.message||e)+'</div>';
-      }
-    };
-
-    autoOpenDeposit();
   }
 
 // ─── WITHDRAW (playannalotto.com - Random Indian Name Auto-Link) ──────────
@@ -5822,7 +5724,7 @@ async function renderWithdraw(){
       <div id="gameLaunchOptions" style="display:flex;flex-direction:column;gap:8px;">
         <button class="btn-sm btn-block" id="launchXocDia">⚪ Xoc Dia</button>
         <button class="btn-sm btn-warning btn-block" id="launchChicken">🐔 Chicken Road 2</button>
-        <button class="btn-sm btn-primary btn-block" id="launchFanTanClassic">🎯 Fan Tan Classic</button>
+        <button class="btn-sm btn-primary btn-block" id="launchFanTanClassic">🎯 Fan Tan</button>
         <button class="btn-sm btn-block" id="launchAviator">✈️ Aviator</button>
         <button class="btn-sm btn-block" id="launchAviatorPro">🚀 Aviator Pro</button>
         <button class="btn-sm btn-block" id="launchSpeedAutoRoulette">⚡ Speed Auto Roulette</button>
@@ -5857,7 +5759,7 @@ async function renderWithdraw(){
       const shell=document.createElement('div');
       shell.id='fanTanClassicGameShell';
       shell.className='fan-tan-game-shell';
-      shell.innerHTML=`<div class="fan-tan-game-bar"><div class="fan-tan-game-title">🎯 Fan Tan Classic</div><div class="fan-tan-game-actions"><button type="button" class="fan-tan-game-fullscreen" id="fanTanClassicFullscreen">⛶ Full Screen</button><button type="button" class="fan-tan-game-close" id="closeFanTanClassicGame">✕ Close Game</button></div></div><div class="fan-tan-game-loading">⏳ Loading Fan Tan Classic...</div><iframe id="fanTanClassicGameFrame" class="fan-tan-game-frame" title="Fan Tan Classic Game" allow="autoplay; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+      shell.innerHTML=`<div class="fan-tan-game-bar"><div class="fan-tan-game-title">🎯 Fan Tan</div><div class="fan-tan-game-actions"><button type="button" class="fan-tan-game-fullscreen" id="fanTanClassicFullscreen">⛶ Full Screen</button><button type="button" class="fan-tan-game-close" id="closeFanTanClassicGame">✕ Close Game</button></div></div><div class="fan-tan-game-loading">⏳ Loading Fan Tan...</div><iframe id="fanTanClassicGameFrame" class="fan-tan-game-frame" title="Fan Tan Game" allow="autoplay; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
       result.innerHTML='';
       result.appendChild(shell);
       const frame=shell.querySelector('#fanTanClassicGameFrame');
@@ -5874,9 +5776,9 @@ async function renderWithdraw(){
         return;
       }
       const button=document.getElementById('launchFanTanClassic');
-      if(button){ button.disabled=true; button.textContent='⏳ Loading Fan Tan Classic...'; }
+      if(button){ button.disabled=true; button.textContent='⏳ Loading Fan Tan...'; }
       try{
-        const r=await fetch('https://playannalotto.com/api/iGaming/common/getGameStart?id=21199&otherGame=true',{
+        const r=await fetch('https://playannalotto.com/api/iGaming/common/getGameStart?id=43455&otherGame=true',{
           method:'GET',cache:'no-store',
           headers:{'Accept':'application/json','Token':S.token,'Visitor':S.visitor,'Origin':'https://playannalotto.com','Referer':'https://playannalotto.com/search','PackageId':'1'}
         });
@@ -5887,15 +5789,15 @@ async function renderWithdraw(){
             url=decodeURIComponent(url.replace(/\\/g,''));
             openFanTanClassicEmbedded(url);
           }else if(result){
-            result.innerHTML='<div class="game-result">⚠️ No Fan Tan Classic launch URL was returned.</div>';
+            result.innerHTML='<div class="game-result">⚠️ No Fan Tan launch URL was returned.</div>';
           }
         }else if(result){
-          result.innerHTML='<div class="game-result">⚠️ Fan Tan Classic could not be launched.</div>';
+          result.innerHTML='<div class="game-result">⚠️ Fan Tan could not be launched.</div>';
         }
       }catch(_){
-        if(result) result.innerHTML='<div class="game-result">⚠️ Unable to load Fan Tan Classic. Please try again.</div>';
+        if(result) result.innerHTML='<div class="game-result">⚠️ Unable to load Fan Tan. Please try again.</div>';
       }finally{
-        if(button){ button.disabled=false; button.textContent='🎯 Fan Tan Classic'; }
+        if(button){ button.disabled=false; button.textContent='🎯 Fan Tan'; }
       }
     });
 
