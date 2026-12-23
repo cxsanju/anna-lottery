@@ -4307,7 +4307,7 @@ return true;
       referralAvailable = Array.isArray(referrals) && referrals.length>0;
     }catch(_){ referralAvailable=false; }
 
-    const depositQuickAmounts=[200,300,250,350,400,550,500,600,1000];
+    const depositQuickAmounts=[200,250,300,350,400,500,550,600,650,1000];
     S.selectedAmount = null;
     S.selectedBalanceId = null;
 
@@ -4342,14 +4342,14 @@ return true;
     let html=`<div class="dynamic-card deposit-shell"><div class="title">💰 Deposit <button class="btn-close-panel" onclick="window._closePanel()">✕ Close</button></div>
       <div id="depositContent"><div style="margin-bottom:8px;"><div style="color:#6b7280;font-size:10px;font-weight:600;margin-bottom:4px;">Amount</div>
       <div class="amount-grid" id="amountGrid">`;
-    const quickAmounts=[200,300,250,350,400,550,500,600,1000];
+    const quickAmounts=[200,250,300,350,400,500,550,600,650,1000];
     for(const amt of quickAmounts){
       html+=`<button type="button" class="amount-btn ${amt===S.selectedAmount?'active':''}" data-amount="${amt}" data-balanceid="0">₹${amt}</button>`;
     }
     html+=`</div></div>
       <div style="margin-bottom:10px;">
         <div style="color:#6b7280;font-size:10px;font-weight:600;margin-bottom:4px;">Enter Amount</div>
-        <input type="number" id="depositAmountInput" placeholder="Enter deposit amount" min="1" step="1"
+        <input type="number" id="depositAmountInput" placeholder="Enter amount (minimum ₹200)" min="200" step="1"
           style="width:100%;padding:10px 14px;background:rgba(8,12,26,0.6);border:1px solid rgba(255,255,255,0.08);border-radius:16px;color:#e2e8f0;font-size:14px;outline:none;box-sizing:border-box;">
       </div>
       <div style="margin-bottom:8px;"><div style="color:#6b7280;font-size:10px;font-weight:600;margin-bottom:4px;">Payment</div>
@@ -4409,13 +4409,18 @@ return true;
 
     depositAmountInput?.addEventListener('input',function(){
       const value=parseFloat(this.value);
-      if(Number.isFinite(value)){
+      if(Number.isFinite(value) && value>=200){
         S.selectedAmount=value;
-        const matchingAmount=(S.depositAllAmounts||[]).find(item=>parseFloat(item.balance)===value);
-        S.selectedBalanceId=depositQuickAmounts.includes(value) ? '0' : (matchingAmount ? String(matchingAmount.id) : null);
+        // The observed recharge API accepts balanceId 0 with rechargeBalance
+        // carrying the user-entered amount; allow any whole-rupee amount >= 200.
+        S.selectedBalanceId='0';
         document.querySelectorAll('.amount-btn').forEach(btn=>{
           btn.classList.toggle('active',parseFloat(btn.dataset.amount)===value);
         });
+      }else{
+        S.selectedAmount=null;
+        S.selectedBalanceId=null;
+        document.querySelectorAll('.amount-btn').forEach(btn=>btn.classList.remove('active'));
       }
     });
 
@@ -4534,23 +4539,18 @@ return true;
     }
 
     async function openSelectedDeposit(targetWindow=null){
-      if(!S.selectedAmount){ showToast('Please select or enter an amount.','warning'); return; }
+      const amount=Number(S.selectedAmount);
+      if(!Number.isFinite(amount) || !Number.isInteger(amount) || amount<200){
+        showToast('Minimum deposit amount is ₹200. Enter a whole-rupee amount.','warning');
+        return;
+      }
       if(!S.selectedPayment){ showToast('Please select a payment channel.','warning'); return; }
 
       const depositBeforeBalance = await getBalance();
 
-      let balanceId=S.selectedBalanceId ? String(S.selectedBalanceId) : null;
-      if(depositQuickAmounts.includes(Number(S.selectedAmount))) balanceId='0';
-      const availableAmounts=S.depositAllAmounts||S.depositAmounts||[];
-      if(!balanceId){
-        const match=availableAmounts.find(item=>parseFloat(item.balance)===parseFloat(S.selectedAmount));
-        if(match) balanceId=String(match.id);
-      }
-
-      if(!balanceId){
-        showToast('This amount is not currently supported by the payment server.','error');
-        return;
-      }
+      // Support every whole-rupee deposit amount from ₹200 upward.
+      // The supplied Network capture showed balanceId: 0 for a custom ₹550 deposit.
+      const balanceId='0';
 
       const btn=document.getElementById('depositSubmitBtn');
       if(btn){ btn.disabled=true; btn.textContent='⏳ OPENING DEPOSIT...'; }
