@@ -4339,14 +4339,52 @@ return true;
       if(r.status===200){ const d=await r.json(); if(d.code===0) S.paymentMethods=d.data||[]; }
     }catch(_){}
 
+    // Load the same recharge-promotion list shown in the site's Network capture.
+    S.depositPromotions=[];
+    S.selectedPromotion=null;
+    try{
+      const r=await fetch('https://playannalotto.com/api/app/promotion/activity/pay/list',{
+        method:'POST',
+        headers:{
+          'Accept':'application/json, text/plain, */*',
+          'Content-Type':'application/json',
+          'Token':S.token,
+          'Packageid':'1',
+          'Origin':'https://playannalotto.com',
+          'Referer':'https://playannalotto.com/recharge'
+        },
+        body:JSON.stringify({
+          channel:'h5',
+          channelId:'anna',
+          lang:'en_US',
+          visitor:S.visitor,
+          packageId:1,
+          packageInfo:'com.lottepro.sambadpro',
+          reqDate:Date.now(),
+          ua:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
+          useType:1,
+          versionCode:'999'
+        })
+      });
+      if(r.ok){
+        const d=await r.json();
+        if(d.code===0 && Array.isArray(d.data)) S.depositPromotions=d.data;
+      }
+    }catch(e){ console.warn('Deposit promotions unavailable:',e); }
+
     let html=`<div class="dynamic-card deposit-shell"><div class="title">💰 Deposit <button class="btn-close-panel" onclick="window._closePanel()">✕ Close</button></div>
-      <div id="depositContent"><div style="margin-bottom:8px;"><div style="color:#6b7280;font-size:10px;font-weight:600;margin-bottom:4px;">Amount</div>
-      <div class="amount-grid" id="amountGrid">`;
-    const quickAmounts=[200,250,300,350,400,500,550,600,650,1000];
-    for(const amt of quickAmounts){
-      html+=`<button type="button" class="amount-btn ${amt===S.selectedAmount?'active':''}" data-amount="${amt}" data-balanceid="0">₹${amt}</button>`;
-    }
-    html+=`</div></div>
+      <div id="depositContent">
+      <div style="margin:0 0 13px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin:0 2px 9px;font-size:15px;font-weight:800;color:#f8fafc;">
+          <span>Min <b style="color:#fbbf24;">₹200</b></span><span>Max <b style="color:#fbbf24;">₹50,000</b></span>
+        </div>
+        <div id="amountGrid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px 10px;"></div>
+      </div>
+      <div id="depositPromotionSection" style="margin:0 0 14px;">
+        <div style="font-size:11px;font-weight:800;color:#fbbf24;margin:0 0 8px;">🎁 DEPOSIT BONUS · TAP TO APPLY</div>
+        <div id="depositPromotionList" style="display:flex;gap:9px;overflow-x:auto;padding:2px 2px 10px;scroll-snap-type:x mandatory;"></div>
+        <div id="depositPromotionStatus" style="font-size:10px;color:#94a3b8;padding:2px 3px;">Choose a bonus offer or continue without a bonus.</div>
+      </div>
       <div style="margin-bottom:10px;">
         <div style="color:#6b7280;font-size:10px;font-weight:600;margin-bottom:4px;">Enter Amount</div>
         <input type="number" id="depositAmountInput" placeholder="Enter amount (minimum ₹200)" min="200" step="1"
@@ -4393,19 +4431,119 @@ return true;
       <div id="depositResult" class="mt-10"></div></div></div>`;
     showPanel(html);
 
+    // Amount tiles match the compact reference layout. Bonus labels are calculated
+    // from the currently selected promotion's amount tiers.
+    const depositTileAmounts=[300,500,1000,2000,5000,10000,20000,50000];
+    const amountGrid=document.getElementById('amountGrid');
+    const getPromotionBonus=(amount)=>{
+      const awards=(S.selectedPromotion?.activityRechargeAwardList||[]);
+      const award=awards.find(a=>amount>=Number(a.minAmount||0) && amount<=Number(a.maxAmount||0));
+      if(!award) return 0;
+      const value=Number(award.value||0);
+      return String(award.valueType||'').toUpperCase()==='PERCENT'
+        ? Math.round(amount*value/100) : value;
+    };
+    const renderDepositAmountTiles=()=>{
+      if(!amountGrid) return;
+      amountGrid.innerHTML='';
+      depositTileAmounts.forEach(amount=>{
+        const bonus=getPromotionBonus(amount);
+        const tile=document.createElement('button');
+        tile.type='button';
+        tile.className='amount-btn'+(Number(S.selectedAmount)===amount?' active':'');
+        tile.dataset.amount=String(amount);
+        tile.dataset.balanceid='0';
+        tile.style.cssText='position:relative;min-height:54px;padding:16px 4px 9px;border:1px solid #d8dce6;border-radius:7px;background:#f7f8fc;color:#111827;font-size:16px;font-weight:900;box-shadow:0 2px 0 rgba(15,23,42,.16);';
+        tile.innerHTML=`<span style="display:block;">₹${amount.toLocaleString('en-IN')}</span>`+
+          (bonus>0?`<span style="position:absolute;top:-8px;right:-3px;padding:3px 7px;border-radius:12px;background:#c90000;color:#fff;font-size:11px;line-height:1.2;font-weight:900;white-space:nowrap;">+₹${bonus.toLocaleString('en-IN')}</span>`:'');
+        tile.addEventListener('click',()=>{
+          S.selectedAmount=amount;
+          S.selectedBalanceId='0';
+          const input=document.getElementById('depositAmountInput');
+          if(input) input.value=amount;
+          renderDepositAmountTiles();
+        });
+        amountGrid.appendChild(tile);
+      });
+    };
+    renderDepositAmountTiles();
+
+    // Render offers as horizontally scrollable image cards. Clicking one stores
+    // that exact promotion ID for the deposit request.
+    const promotionList=document.getElementById('depositPromotionList');
+    const promotionStatus=document.getElementById('depositPromotionStatus');
+    const escapePromoText=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+    if(promotionList){
+      if(S.depositPromotions.length){
+        S.depositPromotions.forEach(promo=>{
+          const card=document.createElement('button');
+          card.type='button';
+          card.className='deposit-promo-card';
+          card.dataset.promotionId=String(promo.id);
+          card.style.cssText='position:relative;flex:0 0 176px;width:176px;min-height:88px;padding:0;border:2px solid rgba(255,255,255,.12);border-radius:13px;overflow:hidden;background:#17152b;cursor:pointer;scroll-snap-align:start;text-align:left;';
+          const img=document.createElement('img');
+          const imageUrl=String(promo.payDisplayImg||'');
+          const hasImage=/^https:\/\//i.test(imageUrl);
+          if(hasImage){
+            img.src=imageUrl;
+            img.alt=String(promo.name||'Deposit bonus');
+            img.style.cssText='display:block;width:100%;height:88px;object-fit:cover;';
+          }else{
+            img.style.cssText='display:none;';
+          }
+          const fallback=document.createElement('div');
+          fallback.textContent=String(promo.name||promo.aliasName||'Deposit bonus');
+          fallback.style.cssText='padding:14px 10px;font-size:14px;font-weight:900;color:#fff;min-height:88px;display:flex;align-items:center;background:linear-gradient(135deg,#4b267d,#17152b);';
+          if(hasImage) fallback.style.display='none';
+          card.append(img,fallback);
+          const mark=document.createElement('span');
+          mark.textContent=String(promo.cornerMarkValue||'BONUS');
+          mark.style.cssText='position:absolute;top:5px;right:5px;background:#fbbf24;color:#211400;border-radius:6px;padding:3px 6px;font-size:10px;font-weight:900;';
+          card.appendChild(mark);
+          card.addEventListener('click',()=>{
+            S.selectedPromotion=promo;
+            promotionList.querySelectorAll('.deposit-promo-card').forEach(el=>{
+              el.style.borderColor=el===card?'#fbbf24':'rgba(255,255,255,.12)';
+              el.style.boxShadow=el===card?'0 0 16px rgba(251,191,36,.35)':'none';
+            });
+            const ranges=(promo.activityRechargeAwardList||[]).map(a=>
+              `₹${a.minAmount||0}–₹${a.maxAmount||0}: +${a.value||0}${a.valueType==='PERCENT'?'%':''}`
+            );
+            if(promotionStatus) promotionStatus.textContent=`Selected: ${promo.name||promo.aliasName||'Bonus'} · ${ranges.join(' · ')||'Offer selected'}`;
+            renderDepositAmountTiles();
+            showToast('Bonus selected: '+(promo.name||promo.aliasName||'Deposit bonus'),'success');
+          });
+          promotionList.appendChild(card);
+        });
+      }else{
+        promotionList.innerHTML='<div style="font-size:11px;color:#94a3b8;padding:8px 2px;">No deposit bonus offers are available right now.</div>';
+      }
+    }
+
+    // Auto-select the first available promotion so amount bonus badges are
+    // visible immediately, without requiring the user to tap a banner first.
+    if(Array.isArray(S.depositPromotions) && S.depositPromotions.length){
+      S.selectedPromotion=S.depositPromotions[0];
+      const defaultPromo=S.selectedPromotion;
+      const defaultCard=promotionList?.querySelector(`[data-promotion-id="${String(defaultPromo.id)}"]`);
+      if(defaultCard){
+        defaultCard.style.borderColor='#fbbf24';
+        defaultCard.style.boxShadow='0 0 16px rgba(251,191,36,.35)';
+      }
+      const ranges=(defaultPromo.activityRechargeAwardList||[]).map(a=>
+        `₹${a.minAmount||0}–₹${a.maxAmount||0}: +${a.value||0}${String(a.valueType||'').toUpperCase()==='PERCENT'?'%':''}`
+      );
+      if(promotionStatus){
+        promotionStatus.textContent=`Selected: ${defaultPromo.name||defaultPromo.aliasName||'Bonus'} · ${ranges.join(' · ')||'Offer selected'}`;
+      }
+      renderDepositAmountTiles();
+    }
+
     const depositAmountInput=document.getElementById('depositAmountInput');
 
     if(depositAmountInput && S.selectedAmount) depositAmountInput.value=S.selectedAmount;
 
-    document.querySelectorAll('.amount-btn').forEach(b=>{
-      b.addEventListener('click',function(){
-        document.querySelectorAll('.amount-btn').forEach(x=>x.classList.remove('active'));
-        this.classList.add('active');
-        S.selectedAmount=parseFloat(this.dataset.amount);
-        S.selectedBalanceId='0';
-        if(depositAmountInput) depositAmountInput.value=S.selectedAmount;
-      });
-    });
+    // Amount tiles are rendered dynamically and each tile owns its click handler.
 
     depositAmountInput?.addEventListener('input',function(){
       const value=parseFloat(this.value);
@@ -4414,13 +4552,11 @@ return true;
         // The observed recharge API accepts balanceId 0 with rechargeBalance
         // carrying the user-entered amount; allow any whole-rupee amount >= 200.
         S.selectedBalanceId='0';
-        document.querySelectorAll('.amount-btn').forEach(btn=>{
-          btn.classList.toggle('active',parseFloat(btn.dataset.amount)===value);
-        });
+        renderDepositAmountTiles();
       }else{
         S.selectedAmount=null;
         S.selectedBalanceId=null;
-        document.querySelectorAll('.amount-btn').forEach(btn=>btn.classList.remove('active'));
+        renderDepositAmountTiles();
       }
     });
 
@@ -4434,27 +4570,7 @@ return true;
       }
       if(action) action.style.display='';
 
-      const grid=document.getElementById('amountGrid');
-      if(grid){
-        grid.innerHTML='';
-        depositQuickAmounts.forEach(amt=>{
-          const b=document.createElement('button');
-          b.type='button';
-          b.className='amount-btn'+(amt===S.selectedAmount?' active':'');
-          b.dataset.amount=amt;
-          b.dataset.balanceid='0';
-          b.textContent='₹'+amt;
-          b.addEventListener('click',function(){
-            document.querySelectorAll('.amount-btn').forEach(x=>x.classList.remove('active'));
-            this.classList.add('active');
-            S.selectedAmount=Number(this.dataset.amount);
-            S.selectedBalanceId='0';
-            const input=document.getElementById('depositAmountInput');
-            if(input) input.value=S.selectedAmount;
-          });
-          grid.appendChild(b);
-        });
-      }
+      renderDepositAmountTiles();
     }
 
     function hideDepositChoices(){
@@ -4576,6 +4692,8 @@ return true;
             payCategory:1,
             payTag:S.selectedPayment.tag||'PAYMENT_CENTER_PAY',
             payTypeId:(S.selectedPayment && S.selectedPayment.isUPI40) ? '181' : String(S.selectedPayment.id),
+            // The chosen promotion's server ID is submitted with this deposit.
+            activityId:S.selectedPromotion ? String(S.selectedPromotion.id) : '',
             rechargeBalance:Number(S.selectedAmount),
             reqDate:Date.now(),
             ua:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36',
